@@ -1,0 +1,8 @@
+layout,expert_right_mean,expert_right_worst,field_unlike_expected_mean,field_unlike_expected_worst
+random blocks,6.81,9.9,6.68,14.3
+best guess of the expert,0.177,1.17,0.611,3.4
+"textbook guess 0.6, 0.6, 0.2",0.943,2.14,0.816,2.29
+rows and columns mixed up,1.08,3.12,1,6.71
+"expert prior, average",0.454,1.16,0.906,3.5
+"expert prior, worst case",0.391,1.05,0.793,3.75
+"wide prior, average",0.283,0.709,0.531,2.44
