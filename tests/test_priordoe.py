@@ -119,3 +119,46 @@ def test_expected_precision(rng):
     d = P.random_blocks(BLOCK, 6, rng).reshape(4, 6)
     e = P.expected_precision(d, BLOCK, 6, P.Prior(), 100, rng)
     assert e["low"] < e["median"] < e["high"] < 0.6
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "neighbouring plots in a row are not very alike",  # was read as 85% alike
+        "plots in a column are not strongly correlated",
+        "in a row the likeness is not gone after 8 plots",
+        "neighbours in a row are at least 60% alike",  # was read as 39% to 74%
+        "in a column neighbours are less than 40% alike",
+    ],
+)
+def test_sentences_that_would_be_misread_are_refused(text):
+    with pytest.raises(P.NotUnderstood, match="without 'not'|a range"):
+        P.parse(text)
+
+
+@pytest.mark.parametrize(
+    "text,parameter,values",
+    [
+        ("neighbours in a row are 80% alike, range 60% to 90%", "rho_row", (0.8, 0.6, 0.9)),
+        ("neighbours in a row are 80% alike (60% to 90% range)", "rho_row", (0.8, 0.6, 0.9)),
+        ("plots along a row are 80% alike, 60 to 90%", "rho_row", (0.8, 0.6, 0.9)),
+        ("neighbours across columns are 70% alike, 50% to 80%", "rho_row", (0.7, 0.5, 0.8)),
+        ("across the rows plots are 70% alike, 50% to 80%", "rho_col", (0.7, 0.5, 0.8)),
+        ("in a range neighbours are 70% alike, 50% to 80%", "rho_col", (0.7, 0.5, 0.8)),
+        ("in a row the correlation is 0.8, 0.6 to 0.9", "rho_row", (0.8, 0.6, 0.9)),
+        ("noise that neighbours do not share is 30%, 20% to 45%", "nugget", (0.3, 0.2, 0.45)),
+    ],
+)
+def test_directions_ranges_and_decimals(text, parameter, values):
+    (b,) = P.parse(text)
+    assert b.parameter == parameter
+    assert (b.centre, b.low, b.high) == pytest.approx(values)
+
+
+def test_numbers_in_words_and_not_at_all():
+    a, b = (
+        P.parse(f"plots {x} apart in a row are half as alike as neighbours")[0]
+        for x in ("3", "three")
+    )
+    assert (a.centre, a.low, a.high) == (b.centre, b.low, b.high)
+    assert P.parse("neighbours in a row are not at all alike")[0].centre < 0.05
