@@ -44,14 +44,36 @@ HINT = (
 )
 
 
+DIGITS = dict(two="2", three="3", four="4", five="5", six="6", seven="7", eight="8", nine="9", ten="10")  # fmt: skip
+SMALL = r"(?:(?:the|a|each|one|same|neighbouring|adjacent)\s+)*"
+IN_ROW = (
+    rf"\b(?:in|along|within)\s+{SMALL}rows?\b|\b(?:across|between)\s+{SMALL}(?:columns?|ranges?)\b"
+)
+IN_COL = (
+    rf"\b(?:in|along|within)\s+{SMALL}(?:columns?|ranges?)\b|\b(?:across|between)\s+{SMALL}rows?\b"
+)
+
+
 def _direction(text: str) -> list[str]:
-    row = re.search(r"\b(?:row|rows|across|side by side|left to right)\b", text)
-    col = re.search(r"\b(?:column|columns|range|ranges|along|end to end|up and down)\b", text)
+    # "along a row" and "across columns" are the same direction
+    row, col = re.search(IN_ROW, text), re.search(IN_COL, text)
+    if not row and not col:
+        row = re.search(r"\b(?:row|rows|across|side by side|left to right)\b", text)
+        col = re.search(r"\b(?:column|columns|range|ranges|along|end to end|up and down)\b", text)
     if row and not col:
         return ["rho_row"]
     if col and not row:
         return ["rho_col"]
     return ["rho_row", "rho_col"]
+
+
+def _clean(sentence: str) -> str:
+    s = re.sub(r"\s+", " ", sentence.lower().strip())
+    for word, digit in DIGITS.items():
+        s = re.sub(rf"\b{word}\b(?= (?:plots? |rows? |columns? )?(?:apart|away|plots?))", digit, s)
+    # "range" next to a number is a range of numbers; elsewhere it is a column of plots
+    s = re.sub(r"\brange\b(?=[^a-z]*(?:(?:of|from|is|between|about)[^a-z]+)*\d)", " ", s)
+    return re.sub(r"(?<=%)\s*range\b|(?<=percent)\s*range\b", " ", s)
 
 
 def _percent(text: str) -> list[float]:
@@ -60,7 +82,17 @@ def _percent(text: str) -> list[float]:
     m = re.search(NUMBER + r"\s*(?:to|-|–|and)\s*" + NUMBER + r"\s*(?:%|percent)", text)
     if m and float(m[1]) / 100 not in values:
         values.insert(len(values) - 1, float(m[1]) / 100)
-    return values
+    # "a correlation of 0.8"
+    return values or [float(x) for x in re.findall(r"(?<![\d.])0?\.\d+\b", text)]
+
+
+def _refuse_vague(s: str, sentence: str, numbers: int) -> None:
+    """Sentences that would be read as the opposite, or as more than they say."""
+    if re.search(r"\bnot\b(?! at all)|n't\b|\bnever\b", s):
+        raise NotUnderstood(f"please say it without 'not': {sentence!r}\n{HINT}")
+    limit = r"\b(?:at least|at most|more than|less than|over|under|above|below|up to)\b"
+    if numbers == 1 and re.search(limit + r"[^a-z]*\d", s):
+        raise NotUnderstood(f"give the most likely value and a range: {sentence!r}\n{HINT}")
 
 
 def _range(values: list[float], centre: float, spread: float) -> tuple[float, float, float]:
@@ -87,7 +119,7 @@ def parse(sentence: str) -> list[Belief]:
     range a wide one is assumed. This is pattern matching, not language understanding, so
     check the result with `describe`.
     """
-    s = re.sub(r"\s+", " ", sentence.lower().strip())
+    s = _clean(sentence)
     p = _percent(s)
 
     if re.search(r"\b(?:noise|measurement error|nugget|unexplained|random error)\b", s):
@@ -101,6 +133,7 @@ def parse(sentence: str) -> list[Belief]:
         c, lo, hi = _range(p, p[0], 0.5)
         return [Belief("nugget", c, lo, hi, sentence)]
 
+    _refuse_vague(s, sentence, len(p))
     where = _direction(s)
     gone = re.search(
         r"(?:gone|vanish\w*|disappear\w*|fad\w+(?: out)?|no longer alike) (?:after|beyond) (?:about |around )?(\d+)",
@@ -128,7 +161,7 @@ def parse(sentence: str) -> list[Belief]:
             f = [share ** (1 / h * k) for k in (1, 1.6, 0.6)]
         return [Belief(w, f[0], f[1], f[2], sentence) for w in where]
 
-    if re.search(r"\b(?:alike|similar|correlated|same)\b", s):
+    if re.search(r"\b(?:alike|similar|correlated|correlation|same)\b", s):
         if p:
             c, lo, hi = _range(p, p[0], 0.35)
             return [Belief(w, c, lo, hi, sentence) for w in where]
